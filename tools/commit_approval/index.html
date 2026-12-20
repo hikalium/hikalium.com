@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-0QoSkIwWqE284mGjKkCpDANSg8EoytQ3yE8wTT6tWT0='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-1nyfPcGEn77cEgOBI8rVwYI2YW7oTg3ppS9/42c6C/c='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Commit Approval · hikalium.com</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#16253d;font:16px/1.65 system-ui,sans-serif}
@@ -43,7 +43,7 @@ select{min-width:0;max-width:100%}
 </section>
 <section id="setup" hidden>
 <h2>初回のみ</h2>
-<p>本人専用の外付け FIDO2 セキュリティキーを接続してください。承認用の WebAuthn 鍵を作成します。OpenSSH 用の鍵とは別に管理します。</p>
+<p>本人専用の外付け FIDO2 セキュリティキーを接続してください。承認用の WebAuthn 鍵を作成します。</p>
 <label>登録先<select id="project"></select></label>
 <button id="register" disabled>新しい鍵を作成</button>
 </section>
@@ -155,7 +155,6 @@ async function allowlist(project) {
   requireValid(text.trim(),none);
   const keys = new Map();
   for (const line of text.replace(/\r?\n$/,'').split(/\r?\n/)) {
-    if (/^(ssh-ed25519|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*$/.test(line)) continue;
     const items = line.split(' ');
     requireValid(items.length === 3 && items[0] === 'webauthn-es256' && !keys.has(items[1]),'鍵一覧の形式を確認してください。');
     const id = decode(items[1]);
