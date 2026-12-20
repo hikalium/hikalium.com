@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-PRPo5WYG/d/cU7m1xubBWcAQMj0ywqgqqwCGxWW0YEo='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-0QoSkIwWqE284mGjKkCpDANSg8EoytQ3yE8wTT6tWT0='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Commit Approval · hikalium.com</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#16253d;font:16px/1.65 system-ui,sans-serif}
@@ -21,6 +21,9 @@ button:disabled{background:#dde4e9;color:#526073;cursor:default}button:hover:ena
 textarea{resize:vertical;margin:12px 0}summary{cursor:pointer;color:#42536c}#title{white-space:pre-wrap;font-weight:650;unicode-bidi:isolate}
 #status{padding:12px 16px;border-left:4px solid #146959;background:#e3f2ed;overflow-wrap:anywhere}
 #status.error{color:#852517;border-color:#b13b24;background:#fff0eb}#status:empty,[hidden]{display:none}
+#instructions{overflow-wrap:anywhere}#keyLinks{margin-top:22px;border-top:1px solid #d5dce3;padding-top:18px}
+#keyLinks nav{display:flex;gap:8px 20px;flex-wrap:wrap;font-weight:650;margin:12px 0}
+select{min-width:0;max-width:100%}
 </style>
 </head>
 <body>
@@ -50,6 +53,15 @@ textarea{resize:vertical;margin:12px 0}summary{cursor:pointer;color:#42536c}#tit
 <textarea id="signature" readonly rows="7" aria-label="PR コメント" hidden></textarea>
 <textarea id="keyOutput" readonly rows="5" aria-label="公開鍵の登録行" hidden></textarea>
 <button id="copy">コピー</button>
+<div id="keyLinks" hidden>
+<h2>GitHub で公開鍵を登録</h2>
+<nav aria-label="鍵一覧の操作">
+<a id="newList" target="_blank" rel="noopener noreferrer">初回 · ファイルを新規作成 ↗</a>
+<a id="editList" target="_blank" rel="noopener noreferrer">追加 · 既存ファイルを編集 ↗</a>
+</nav>
+<p>公開元と鍵一覧を本人だけが管理できることを確認してから、コピーした行を貼り付けます。既存の鍵は残し、末尾に1行追加してください。</p>
+<a id="anotherKey" href="/tools/commit_approval/" target="_blank" rel="noopener noreferrer">別の鍵を登録する ↗</a>
+</div>
 </article>
 <p><small>鍵はこのページから公開されません。署名の投稿は GitHub 上で行います。</small></p>
 </main>
@@ -90,6 +102,13 @@ function display(type, text, project) {
   el('resultTitle').textContent = signing ? '署名を作成しました' : '公開鍵の登録行';
   el('instructions').textContent = signing ? 'この全文を上の PR の通常コメントにそのまま貼り付けます。' :
     '本人が管理する ' + originURL + keyPath(project) + ' に、次の行を追加すると登録が完了します。';
+  if (!signing) {
+    const site = 'https://github.com/hikalium/hikalium.com';
+    const path = keyPath(project).slice(1);
+    el('newList').href = site + '/new/master?filename=' + encodeURIComponent(path);
+    el('editList').href = site + '/edit/master/' + path;
+    el('keyLinks').hidden = false;
+  }
   el(type).value = text;
   el(type).hidden = false;
   el('result').hidden = false;
@@ -197,7 +216,7 @@ function action(button, run) {
   };
 }
 async function start() {
-  requireValid(window.top === window && location.origin === originURL && location.pathname === '/tools/commit_approval/' && !location.search, '正規の署名ページを直接開いてください。');
+  requireValid(window.top === window && location.origin === originURL && location.pathname === '/tools/commit_approval/' && !location.search, 'https://hikalium.com/tools/commit_approval/ を直接開いてください。署名の場合は元の依頼リンクを使います。');
   requireValid(window.PublicKeyCredential && navigator.credentials, 'WebAuthn 対応のブラウザが必要です。');
   if (!fragment) {
     for (const p of projects) el('project').add(new Option(p.repo + ' → ' + p.branch, p.id));
