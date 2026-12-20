@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-K8Zzz9szs3KwXMRbjjbDdCbN1FLjXZ4MX7QzMQqxUQs='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-eyUaFykwtU3vWFLkTT6Q0NakyEahP8hHGdJ0ih2G0Kk='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>コミットの承認 · hikalium/research</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#16253d;font:16px/1.65 system-ui,sans-serif}
@@ -185,7 +185,7 @@ function action(button, run) {
   };
 }
 async function start() {
-  requireValid(window.top === window && location.origin === originURL && location.pathname === '/approval_keys/sign.html' && !location.search, '正規の署名ページを直接開いてください。');
+  requireValid(window.top === window && location.origin === originURL && location.pathname === '/tools/research_approval/' && !location.search, '正規の署名ページを直接開いてください。');
   requireValid(window.PublicKeyCredential && navigator.credentials, 'WebAuthn 対応のブラウザが必要です。');
   if (!fragment) {
     el('setup').hidden = false;
