@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-eyUaFykwtU3vWFLkTT6Q0NakyEahP8hHGdJ0ih2G0Kk='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
-<title>コミットの承認 · hikalium/research</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-PRPo5WYG/d/cU7m1xubBWcAQMj0ywqgqqwCGxWW0YEo='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Commit Approval · hikalium.com</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#16253d;font:16px/1.65 system-ui,sans-serif}
 main{max-width:720px;margin:auto;padding:7vh 20px 48px}header{display:flex;align-items:center;gap:10px;font-weight:650}
@@ -15,6 +15,7 @@ p{margin:10px 0 16px}small,dt{color:#516078;font-size:.88rem}a{color:#075e53;tex
 dl{margin:15px 0}dd{margin:0 0 16px;overflow-wrap:anywhere}code,pre,textarea{font:14px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 pre,textarea{display:block;color:inherit;background:#f3f5f7;padding:12px;border:1px solid #d5dce3;border-radius:8px;width:100%}
 label{display:flex;gap:10px;align-items:flex-start;margin:18px 0}input{width:19px;height:19px;flex:none;accent-color:#096351}
+select{font:inherit;color:inherit;padding:4px 10px}
 button{color:white;background:#096351;border:0;border-radius:8px;padding:12px 20px;font:inherit;font-weight:650;cursor:pointer}
 button:disabled{background:#dde4e9;color:#526073;cursor:default}button:hover:enabled{background:#074f42}
 textarea{resize:vertical;margin:12px 0}summary{cursor:pointer;color:#42536c}#title{white-space:pre-wrap;font-weight:650;unicode-bidi:isolate}
@@ -24,11 +25,11 @@ textarea{resize:vertical;margin:12px 0}summary{cursor:pointer;color:#42536c}#tit
 </head>
 <body>
 <main>
-<header><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6Z"/><path d="m7 12 3 3 7-7"/></svg> hikalium / research</header>
+<header><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6Z"/><path d="m7 12 3 3 7-7"/></svg> Commit Approval</header>
 <h1 id="heading">セキュリティキーの登録</h1>
 <p id="status" role="status" aria-live="polite"></p>
 <section id="request" hidden>
-<h2>main への反映を承認</h2>
+<h2><span id="projectName"></span> → <span id="branch"></span></h2>
 <dl><dt>プルリクエスト</dt><dd><a id="pr" target="_blank" rel="noopener noreferrer"></a></dd>
 <dt>コミットタイトル</dt><dd id="title" dir="auto"></dd>
 <dt>コミット ID</dt><dd><a id="commit" target="_blank" rel="noopener noreferrer"><code id="oid"></code></a></dd></dl>
@@ -40,6 +41,7 @@ textarea{resize:vertical;margin:12px 0}summary{cursor:pointer;color:#42536c}#tit
 <section id="setup" hidden>
 <h2>初回のみ</h2>
 <p>本人専用の外付け FIDO2 セキュリティキーを接続してください。承認用の WebAuthn 鍵を作成します。OpenSSH 用の鍵とは別に管理します。</p>
+<label>登録先<select id="project"></select></label>
 <button id="register" disabled>新しい鍵を作成</button>
 </section>
 <article id="result" hidden>
@@ -55,6 +57,12 @@ textarea{resize:vertical;margin:12px 0}summary{cursor:pointer;color:#42536c}#tit
 'use strict';
 const el = id => document.getElementById(id);
 const rp = 'hikalium.com', originURL = 'https://' + rp;
+// Trusted project registry. Request data may only select an exact entry.
+const projects = [
+  {id:'1402058031',repo:'hikalium/research',branch:'main',keys:'research'},
+  {id:'175192968',repo:'hikalium/hikalium.com',branch:'master',keys:'hikalium.com'}
+];
+const keyPath = project => '/approval_keys/' + project.keys;
 const fragment = location.hash;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
@@ -76,12 +84,12 @@ function statusMessage(text, error = false) {
 function fail(error) {
   statusMessage(error.name === 'NotAllowedError' ? '操作がキャンセルされたか、利用可能な鍵がありません。' : error.message, true);
 }
-function display(type, text) {
+function display(type, text, project) {
   requireValid(fragment === location.hash, 'リンクが変更されました。再読み込みしてください。');
   const signing = type === 'signature';
   el('resultTitle').textContent = signing ? '署名を作成しました' : '公開鍵の登録行';
   el('instructions').textContent = signing ? 'この全文を上の PR の通常コメントにそのまま貼り付けます。' :
-    '本人が管理する https://hikalium.com/approval_keys/research に、次の行を追加すると登録が完了します。';
+    '本人が管理する ' + originURL + keyPath(project) + ' に、次の行を追加すると登録が完了します。';
   el(type).value = text;
   el(type).hidden = false;
   el('result').hidden = false;
@@ -101,21 +109,24 @@ async function validateResponse(credential, challenge, type) {
   requireValid(auth.length >= 37 && encode(auth.slice(0,32)) === encode(await hash(encoder.encode(rp))));
   requireValid((auth[32] & 0x1d) === 5, '本人確認とタッチに対応した同期しないセキュリティキーが必要です。');
   if (type === 'webauthn.get') requireValid(auth.length === 37 && auth[32] === 5);
+  else requireValid(auth[32] === 0x45, '拡張付きの認証器データには対応していません。');
 }
 async function register() {
+  const project = projects[el('project').selectedIndex];
+  el('project').disabled = true;
   const challenge = crypto.getRandomValues(new Uint8Array(32));
   const key = await navigator.credentials.create({publicKey:{
-    rp:{id:rp,name:'hikalium research'}, user:{id:crypto.getRandomValues(new Uint8Array(32)),name:'research-approval',displayName:'research approval'},
+    rp:{id:rp,name:'Commit Approval'}, user:{id:crypto.getRandomValues(new Uint8Array(32)),name:project.repo,displayName:project.repo},
     challenge, pubKeyCredParams:[{type:'public-key',alg:-7}], timeout:120000, attestation:'none',
     authenticatorSelection:{authenticatorAttachment:'cross-platform',residentKey:'discouraged',userVerification:'required'}
   }});
   await validateResponse(key,challenge,'webauthn.create');
   const spki = key.response.getPublicKey();
   requireValid(spki && key.response.getPublicKeyAlgorithm() === -7 && key.rawId.byteLength <= 1023);
-  display('keyOutput','webauthn-es256 ' + encode(key.rawId) + ' ' + encode(spki));
+  display('keyOutput','webauthn-es256 ' + encode(key.rawId) + ' ' + encode(spki),project);
 }
-async function allowlist() {
-  const result = await fetch('/approval_keys/research',{credentials:'omit',cache:'no-store',redirect:'error'});
+async function allowlist(project) {
+  const result = await fetch(keyPath(project),{credentials:'omit',cache:'no-store',redirect:'error'});
   const none = 'hikalium.com に署名鍵が登録されていません';
   requireValid(result.status !== 404, none);
   requireValid(result.status === 200,'公開鍵の取得に失敗しました。HTTP ' + result.status);
@@ -157,7 +168,7 @@ async function approve(keys,challenge,oid) {
   requireValid(el('reviewed').checked && location.hash === fragment);
   const credential = await navigator.credentials.get({publicKey:{
     rpId:rp, challenge, userVerification:'required', timeout:120000,
-    allowCredentials:Array.from(keys.values(),v => ({type:'public-key',id:v.id,transports:['usb','nfc']}))
+    allowCredentials:Array.from(keys.values(),v => ({type:'public-key',id:v.id}))
   }});
   await validateResponse(credential,challenge,'webauthn.get');
   const id = encode(credential.rawId), response = credential.response;
@@ -166,7 +177,7 @@ async function approve(keys,challenge,oid) {
   data.set(new Uint8Array(response.authenticatorData));
   data.set(await hash(response.clientDataJSON),37);
   requireValid(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},keys.get(id).key,rawSignature(response.signature),data),'署名と公開鍵が一致しません。');
-  const comment = 'research-policy-v1 sha1:' + oid + '\nwebauthn-v1 ' +
+  const comment = 'commit-approval-v1 sha1:' + oid + '\nwebauthn-v1 ' +
     [id,encode(response.clientDataJSON),encode(response.authenticatorData),encode(response.signature)].join(' ');
   requireValid(comment.length <= 4096, '署名が長すぎます。');
   display('signature',comment);
@@ -180,14 +191,16 @@ function action(button, run) {
     catch (error) {
       fail(error);
       button.disabled = false;
+      el('project').disabled = false;
       if (button.id === 'approve') el('reviewed').disabled = false;
     }
   };
 }
 async function start() {
-  requireValid(window.top === window && location.origin === originURL && location.pathname === '/tools/research_approval/' && !location.search, '正規の署名ページを直接開いてください。');
+  requireValid(window.top === window && location.origin === originURL && location.pathname === '/tools/commit_approval/' && !location.search, '正規の署名ページを直接開いてください。');
   requireValid(window.PublicKeyCredential && navigator.credentials, 'WebAuthn 対応のブラウザが必要です。');
   if (!fragment) {
+    for (const p of projects) el('project').add(new Option(p.repo + ' → ' + p.branch, p.id));
     el('setup').hidden = false;
     el('register').disabled = false;
     action(el('register'),register);
@@ -196,19 +209,27 @@ async function start() {
   el('heading').textContent = 'コミットの承認';
   requireValid(fragment.length <= 12000,'署名リクエストが長すぎます。');
   const bytes = decode(fragment.slice(1)), payload = decoder.decode(bytes);
-  const match = /^research-policy-v1\naction=approve\nrepository-id=1402058031\nrepository=hikalium\/research\nref=refs\/heads\/main\npr=([1-9][0-9]{0,19})\ncommit=sha1:([0-9a-f]{40})\ntitle=([^\r\n]+)\n$/.exec(payload);
-  requireValid(match && match[0] === payload && BigInt(match[1]) <= 18446744073709551615n, '署名リクエストの形式が不正です。');
-  const [,pr,oid,title] = match;
+  const lines = payload.split('\n');
+  const invalid = '署名リクエストの形式が不正です。';
+  requireValid(lines.length === 9 && lines[8] === '' && lines[0] === 'commit-approval-v1' && lines[1] === 'action=approve', invalid);
+  const project = projects.find(p => lines[2] === 'repository-id=' + p.id && lines[3] === 'repository=' + p.repo && lines[4] === 'ref=refs/heads/' + p.branch);
+  requireValid(project, '未登録のリポジトリまたは反映先です。');
+  const pr = /^pr=([1-9][0-9]{0,19})$/.exec(lines[5])?.[1];
+  const oid = /^commit=sha1:([0-9a-f]{40})$/.exec(lines[6])?.[1];
+  requireValid(pr && BigInt(pr) <= 18446744073709551615n && oid && lines[7].startsWith('title='), invalid);
+  const title = lines[7].slice(6);
+  el('projectName').textContent = project.repo;
+  el('branch').textContent = project.branch;
   requireValid(title.trim() && !/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(title));
   el('title').textContent = title;
   el('payload').textContent = payload;
   el('pr').textContent = '#' + pr;
-  el('pr').href = 'https://github.com/hikalium/research/pull/' + pr;
+  el('pr').href = 'https://github.com/' + project.repo + '/pull/' + pr;
   el('oid').textContent = oid;
-  el('commit').href = 'https://github.com/hikalium/research/commit/' + oid;
+  el('commit').href = 'https://github.com/' + project.repo + '/commit/' + oid;
   el('request').hidden = false;
   el('reviewed').checked = false;
-  const challenge = await hash(bytes), keys = await allowlist();
+  const challenge = await hash(bytes), keys = await allowlist(project);
   requireValid(location.hash === fragment);
   el('reviewed').disabled = false;
   el('reviewed').onchange = () => { el('approve').disabled = !el('reviewed').checked; };
