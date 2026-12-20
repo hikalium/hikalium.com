@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-K8Zzz9szs3KwXMRbjjbDdCbN1FLjXZ4MX7QzMQqxUQs='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>コミットの承認 · hikalium/research</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#16253d;font:16px/1.65 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:7vh 20px 48px}header{display:flex;align-items:center;gap:10px;font-weight:650}
+header svg{width:26px;color:#126253}h1{font-size:clamp(1.6rem,5vw,2.1rem);margin:26px 0 12px}h2{font-size:1.13rem;margin:0}
+section,article{border:1px solid #d5dce3;background:white;border-radius:14px;padding:clamp(16px,4vw,28px);margin-top:18px}
+p{margin:10px 0 16px}small,dt{color:#516078;font-size:.88rem}a{color:#075e53;text-underline-offset:3px}
+dl{margin:15px 0}dd{margin:0 0 16px;overflow-wrap:anywhere}code,pre,textarea{font:14px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+pre,textarea{display:block;color:inherit;background:#f3f5f7;padding:12px;border:1px solid #d5dce3;border-radius:8px;width:100%}
+label{display:flex;gap:10px;align-items:flex-start;margin:18px 0}input{width:19px;height:19px;flex:none;accent-color:#096351}
+button{color:white;background:#096351;border:0;border-radius:8px;padding:12px 20px;font:inherit;font-weight:650;cursor:pointer}
+button:disabled{background:#dde4e9;color:#526073;cursor:default}button:hover:enabled{background:#074f42}
+textarea{resize:vertical;margin:12px 0}summary{cursor:pointer;color:#42536c}#title{white-space:pre-wrap;font-weight:650;unicode-bidi:isolate}
+#status{padding:12px 16px;border-left:4px solid #146959;background:#e3f2ed;overflow-wrap:anywhere}
+#status.error{color:#852517;border-color:#b13b24;background:#fff0eb}#status:empty,[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<header><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6Z"/><path d="m7 12 3 3 7-7"/></svg> hikalium / research</header>
+<h1 id="heading">セキュリティキーの登録</h1>
+<p id="status" role="status" aria-live="polite"></p>
+<section id="request" hidden>
+<h2>main への反映を承認</h2>
+<dl><dt>プルリクエスト</dt><dd><a id="pr" target="_blank" rel="noopener noreferrer"></a></dd>
+<dt>コミットタイトル</dt><dd id="title" dir="auto"></dd>
+<dt>コミット ID</dt><dd><a id="commit" target="_blank" rel="noopener noreferrer"><code id="oid"></code></a></dd></dl>
+<details><summary>署名する承認文を表示</summary><pre id="payload"></pre></details>
+<p>このリンクの内容は未検証です。GitHub で変更内容とコミット ID を確認してください。署名はこの PR のこのコミットに限り、鍵の掲載中は再利用できます。</p>
+<label><input type="checkbox" id="reviewed" autocomplete="off" disabled>差分を確認し、このコミットを承認します</label>
+<button id="approve" disabled>セキュリティキーで署名</button>
+</section>
+<section id="setup" hidden>
+<h2>初回のみ</h2>
+<p>本人専用の外付け FIDO2 セキュリティキーを接続してください。承認用の WebAuthn 鍵を作成します。OpenSSH 用の鍵とは別に管理します。</p>
+<button id="register" disabled>新しい鍵を作成</button>
+</section>
+<article id="result" hidden>
+<h2 id="resultTitle"></h2>
+<p id="instructions"></p>
+<textarea id="signature" readonly rows="7" aria-label="PR コメント" hidden></textarea>
+<textarea id="keyOutput" readonly rows="5" aria-label="公開鍵の登録行" hidden></textarea>
+<button id="copy">コピー</button>
+</article>
+<p><small>鍵はこのページから公開されません。署名の投稿は GitHub 上で行います。</small></p>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const rp = 'hikalium.com', originURL = 'https://' + rp;
+const fragment = location.hash;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
+const hash = async data => new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+function requireValid(condition, message = '不正な入力または未対応の認証器です。') {
+  if (!condition) throw new Error(message);
+}
+function decode(text) {
+  requireValid(/^[A-Za-z0-9_-]+$/.test(text));
+  const data = Uint8Array.from(atob(text.replaceAll('-','+').replaceAll('_','/')), c => c.charCodeAt(0));
+  requireValid(encode(data) === text);
+  return data;
+}
+function statusMessage(text, error = false) {
+  el('status').textContent = text;
+  el('status').classList.toggle('error',error);
+}
+function fail(error) {
+  statusMessage(error.name === 'NotAllowedError' ? '操作がキャンセルされたか、利用可能な鍵がありません。' : error.message, true);
+}
+function display(type, text) {
+  requireValid(fragment === location.hash, 'リンクが変更されました。再読み込みしてください。');
+  const signing = type === 'signature';
+  el('resultTitle').textContent = signing ? '署名を作成しました' : '公開鍵の登録行';
+  el('instructions').textContent = signing ? 'この全文を上の PR の通常コメントにそのまま貼り付けます。' :
+    '本人が管理する https://hikalium.com/approval_keys/research に、次の行を追加すると登録が完了します。';
+  el(type).value = text;
+  el(type).hidden = false;
+  el('result').hidden = false;
+  el('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(text); el('copy').textContent = 'コピーしました'; }
+    catch { el(type).select(); statusMessage('選択したテキストを手動でコピーしてください。'); }
+  };
+  statusMessage('');
+  el('result').scrollIntoView({block:'nearest'});
+}
+async function validateResponse(credential, challenge, type) {
+  requireValid(credential && credential.type === 'public-key' && credential.authenticatorAttachment !== 'platform');
+  const client = JSON.parse(decoder.decode(credential.response.clientDataJSON));
+  requireValid(client.type === type && client.origin === originURL && !client.crossOrigin &&
+    !('topOrigin' in client) && client.challenge === encode(challenge));
+  const auth = new Uint8Array(type === 'webauthn.create' ? credential.response.getAuthenticatorData() : credential.response.authenticatorData);
+  requireValid(auth.length >= 37 && encode(auth.slice(0,32)) === encode(await hash(encoder.encode(rp))));
+  requireValid((auth[32] & 0x1d) === 5, '本人確認とタッチに対応した同期しないセキュリティキーが必要です。');
+  if (type === 'webauthn.get') requireValid(auth.length === 37 && auth[32] === 5);
+}
+async function register() {
+  const challenge = crypto.getRandomValues(new Uint8Array(32));
+  const key = await navigator.credentials.create({publicKey:{
+    rp:{id:rp,name:'hikalium research'}, user:{id:crypto.getRandomValues(new Uint8Array(32)),name:'research-approval',displayName:'research approval'},
+    challenge, pubKeyCredParams:[{type:'public-key',alg:-7}], timeout:120000, attestation:'none',
+    authenticatorSelection:{authenticatorAttachment:'cross-platform',residentKey:'discouraged',userVerification:'required'}
+  }});
+  await validateResponse(key,challenge,'webauthn.create');
+  const spki = key.response.getPublicKey();
+  requireValid(spki && key.response.getPublicKeyAlgorithm() === -7 && key.rawId.byteLength <= 1023);
+  display('keyOutput','webauthn-es256 ' + encode(key.rawId) + ' ' + encode(spki));
+}
+async function allowlist() {
+  const result = await fetch('/approval_keys/research',{credentials:'omit',cache:'no-store',redirect:'error'});
+  const none = 'hikalium.com に署名鍵が登録されていません';
+  requireValid(result.status !== 404, none);
+  requireValid(result.status === 200,'公開鍵の取得に失敗しました。HTTP ' + result.status);
+  const body = new Uint8Array(await result.arrayBuffer());
+  requireValid(body.length <= 65536,'鍵一覧の上限を超えています。');
+  const text = decoder.decode(body);
+  requireValid(text.trim(),none);
+  const keys = new Map();
+  for (const line of text.replace(/\r?\n$/,'').split(/\r?\n/)) {
+    if (/^(ssh-ed25519|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*$/.test(line)) continue;
+    const items = line.split(' ');
+    requireValid(items.length === 3 && items[0] === 'webauthn-es256' && !keys.has(items[1]),'鍵一覧の形式を確認してください。');
+    const id = decode(items[1]);
+    requireValid(id.length <= 1023);
+    const key = await crypto.subtle.importKey('spki',decode(items[2]),{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+    keys.set(items[1], {id,key});
+  }
+  requireValid(keys.size, 'hikalium.com に WebAuthn 署名鍵が登録されていません');
+  return keys;
+}
+// WebAuthn supplies DER ECDSA signatures. Web Crypto expects two fixed-width integers.
+function rawSignature(signature) {
+  const bytes = new Uint8Array(signature), out = new Uint8Array(64);
+  requireValid(bytes[0] === 48 && bytes[1] === bytes.length-2);
+  let i = 2;
+  for (const end of [32,64]) {
+    requireValid(bytes[i++] === 2);
+    let len = bytes[i++];
+    requireValid(len > 0 && len <= 33 && i+len <= bytes.length && bytes[i] < 128);
+    if (bytes[i] === 0) { i++; len--; requireValid(bytes[i] >= 128); }
+    requireValid(len > 0 && len <= 32);
+    out.set(bytes.slice(i,i+len),end-len);
+    i += len;
+  }
+  requireValid(i === bytes.length);
+  return out;
+}
+async function approve(keys,challenge,oid) {
+  requireValid(el('reviewed').checked && location.hash === fragment);
+  const credential = await navigator.credentials.get({publicKey:{
+    rpId:rp, challenge, userVerification:'required', timeout:120000,
+    allowCredentials:Array.from(keys.values(),v => ({type:'public-key',id:v.id,transports:['usb','nfc']}))
+  }});
+  await validateResponse(credential,challenge,'webauthn.get');
+  const id = encode(credential.rawId), response = credential.response;
+  requireValid(keys.has(id));
+  const data = new Uint8Array(69);
+  data.set(new Uint8Array(response.authenticatorData));
+  data.set(await hash(response.clientDataJSON),37);
+  requireValid(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},keys.get(id).key,rawSignature(response.signature),data),'署名と公開鍵が一致しません。');
+  const comment = 'research-policy-v1 sha1:' + oid + '\nwebauthn-v1 ' +
+    [id,encode(response.clientDataJSON),encode(response.authenticatorData),encode(response.signature)].join(' ');
+  requireValid(comment.length <= 4096, '署名が長すぎます。');
+  display('signature',comment);
+}
+function action(button, run) {
+  button.onclick = async () => {
+    button.disabled = true;
+    el('reviewed').disabled = true;
+    statusMessage('セキュリティキーの操作を待っています。');
+    try { await run(); }
+    catch (error) {
+      fail(error);
+      button.disabled = false;
+      if (button.id === 'approve') el('reviewed').disabled = false;
+    }
+  };
+}
+async function start() {
+  requireValid(window.top === window && location.origin === originURL && location.pathname === '/approval_keys/sign.html' && !location.search, '正規の署名ページを直接開いてください。');
+  requireValid(window.PublicKeyCredential && navigator.credentials, 'WebAuthn 対応のブラウザが必要です。');
+  if (!fragment) {
+    el('setup').hidden = false;
+    el('register').disabled = false;
+    action(el('register'),register);
+    return;
+  }
+  el('heading').textContent = 'コミットの承認';
+  requireValid(fragment.length <= 12000,'署名リクエストが長すぎます。');
+  const bytes = decode(fragment.slice(1)), payload = decoder.decode(bytes);
+  const match = /^research-policy-v1\naction=approve\nrepository-id=1402058031\nrepository=hikalium\/research\nref=refs\/heads\/main\npr=([1-9][0-9]{0,19})\ncommit=sha1:([0-9a-f]{40})\ntitle=([^\r\n]+)\n$/.exec(payload);
+  requireValid(match && match[0] === payload && BigInt(match[1]) <= 18446744073709551615n, '署名リクエストの形式が不正です。');
+  const [,pr,oid,title] = match;
+  requireValid(title.trim() && !/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(title));
+  el('title').textContent = title;
+  el('payload').textContent = payload;
+  el('pr').textContent = '#' + pr;
+  el('pr').href = 'https://github.com/hikalium/research/pull/' + pr;
+  el('oid').textContent = oid;
+  el('commit').href = 'https://github.com/hikalium/research/commit/' + oid;
+  el('request').hidden = false;
+  el('reviewed').checked = false;
+  const challenge = await hash(bytes), keys = await allowlist();
+  requireValid(location.hash === fragment);
+  el('reviewed').disabled = false;
+  el('reviewed').onchange = () => { el('approve').disabled = !el('reviewed').checked; };
+  action(el('approve'), () => approve(keys,challenge,oid));
+}
+window.addEventListener('hashchange', () => location.reload());
+start().catch(fail);
+</script>
+</body>
+</html>
